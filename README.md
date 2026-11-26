@@ -143,13 +143,16 @@ Le `makefile` situé dans `iso/` permet de construire une image ISO bootable bas
 cd iso
 
 # Construire l'image ISO d'installation
-make iso
-
-# Démarrer directement en mode live (sans installation)
-make live
+make
 ```
 
 Le script `xfce-64-bits/forgeIsoXfce.sh` prend en charge la construction de l'image de base, l'intégration des paquets nécessaires et la configuration du démarrage automatique de l'application.
+
+
+## Télécharger l'iso
+
+[Archive iso download](https://archive.net)
+Hash : f5102b4e0fb7e6ed5af1bd86c898aa1724fa3081bd770628476925ca3933309c
 
 ---
 
