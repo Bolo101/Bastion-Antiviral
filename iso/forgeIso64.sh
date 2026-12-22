@@ -32,7 +32,10 @@ CODE_DIR="$(pwd)/../code"
 SIGBASE_URL="https://github.com/Neo23x0/signature-base/archive/refs/heads/master.zip"
 
 # Paramètres de boot communs (réutilisés dans syslinux + GRUB)
-BOOT_PARAMS="boot=live components quiet splash hostname=antivirus-usb username=scanner locales=fr_FR.UTF-8 keyboard-layouts=fr noeject nopersistent"
+BOOT_PARAMS="boot=live components quiet splash hostname=antivirus-usb username=scanner locales=fr_FR.UTF-8 keyboard-layouts=fr noeject nopersistent noroot panic=10"
+
+# Mot de passe GRUB aléatoire, haché puis oublié : le menu n'est pas modifiable
+GRUB_PWHASH="$(python3 -c 'import hashlib,os; s=os.urandom(64); h=hashlib.pbkdf2_hmac("sha512", os.urandom(48).hex().encode(), s, 10000); print("grub.pbkdf2.sha512.10000."+s.hex().upper()+"."+h.hex().upper())')"
 
 # ── Couleurs ──────────────────────────────────────────────────────────────────
 GREEN="\e[32m"; YELLOW="\e[33m"; RED="\e[31m"; RESET="\e[0m"
@@ -211,14 +214,6 @@ polkitd
 pkexec
 openbox
 lightdm
-xfwm4
-xfce4-session
-xfdesktop4
-xfce4-panel
-xfce4-terminal
-thunar
-xfce4-appfinder
-xfce4-power-manager
 # Réseau
 network-manager
 wget
@@ -807,14 +802,27 @@ update-locale LANG=fr_FR.UTF-8 LC_ALL=fr_FR.UTF-8
 # (qui tente de créer un groupe du même nom par défaut).
 groupadd -f scanner
 if ! id scanner &>/dev/null; then
-    useradd -m -s /bin/bash -g scanner -G sudo,plugdev,cdrom,dialout scanner
-    echo "scanner:scanner" | chpasswd
+    useradd -m -s /bin/bash -g scanner -G plugdev,cdrom,dialout scanner
 else
     usermod --shell /bin/bash --gid scanner scanner
-    usermod --append --groups sudo,plugdev,cdrom,dialout scanner 2>/dev/null || true
+    usermod --append --groups plugdev,cdrom,dialout scanner 2>/dev/null || true
 fi
-echo "scanner ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/scanner
+# Aucun mot de passe utilisable ; sudo limité aux trois commandes du kiosque
+gpasswd -d scanner sudo 2>/dev/null || true
+passwd -l scanner
+passwd -l root
+cat > /etc/sudoers.d/scanner << 'SUDO'
+Defaults:scanner env_keep += "DISPLAY XAUTHORITY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS"
+scanner ALL=(root) NOPASSWD: /usr/bin/python3 -B /usr/lib/bastion-antivirus/code/main.py, /usr/local/bin/install-to-disk.sh "", /usr/bin/systemctl reboot
+SUDO
 chmod 0440 /etc/sudoers.d/scanner
+visudo -cf /etc/sudoers.d/scanner
+
+# Aucune console texte ni série, pas de raccourcis SysRq
+systemctl mask getty@.service serial-getty@.service console-getty.service container-getty@.service debug-shell.service ctrl-alt-del.target
+mkdir -p /etc/systemd/logind.conf.d /etc/sysctl.d
+printf '[Login]\nNAutoVTs=0\nReserveVT=0\n' > /etc/systemd/logind.conf.d/no-vt.conf
+echo "kernel.sysrq = 0" > /etc/sysctl.d/99-kiosk.conf
 
 # Dossier de logs de session : créé ici (en root, au build) car à
 # l'exécution la session graphique tourne en tant qu'utilisateur "scanner"
@@ -824,15 +832,10 @@ chown scanner:scanner /var/log/usb-antivirus
 chmod 0775 /var/log/usb-antivirus
 
 # Répertoires de l'application
-mkdir -p /opt/usb-antivirus
 mkdir -p /mnt/avscan_usb && chmod 777 /mnt/avscan_usb
 mkdir -p /etc/virusscanner && chmod 700 /etc/virusscanner
 mkdir -p /var/lib/yara-rules/signature-base /var/lib/yara-rules/custom
 chmod -R 755 /var/lib/yara-rules
-
-# Répertoires de données applicatifs (../pdf/ et ../img/ relatifs au code)
-mkdir -p /opt/pdf && chmod 775 /opt/pdf && chown scanner:scanner /opt/pdf 2>/dev/null || true
-mkdir -p /opt/img && chmod 755 /opt/img
 
 # Wrapper de lancement
 cat > /usr/local/bin/usb-antivirus << 'WRAPPER'
@@ -841,10 +844,9 @@ set -u
 export DISPLAY="${DISPLAY:-:0}"
 export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
 if [[ $(id -u) -eq 0 ]]; then
-    exec python3 /opt/usb-antivirus/main.py "$@"
+    exec /usr/bin/python3 -B /usr/lib/bastion-antivirus/code/main.py
 fi
-exec sudo --preserve-env=DISPLAY,XAUTHORITY,XDG_RUNTIME_DIR,DBUS_SESSION_BUS_ADDRESS \
-    python3 /opt/usb-antivirus/main.py "$@"
+exec sudo /usr/bin/python3 -B /usr/lib/bastion-antivirus/code/main.py
 WRAPPER
 chmod 755 /usr/local/bin/usb-antivirus
 
@@ -890,10 +892,7 @@ mkdir -p /etc/X11/xorg.conf.d
 cat > /etc/X11/xorg.conf.d/99-kiosk-lock.conf << 'XORGCONF'
 Section "ServerFlags"
     Option "DontZap"       "true"
-    # DontVTSwitch désactivé volontairement : bloquer le changement de
-    # console (Ctrl+Alt+F2) empêche tout diagnostic en cas de plantage
-    # de l'application (écran noir sans possibilité de debug).
-    Option "DontVTSwitch"  "false"
+    Option "DontVTSwitch"  "true"
     Option "BlankTime"     "0"
     Option "StandbyTime"   "0"
     Option "SuspendTime"   "0"
@@ -931,10 +930,11 @@ xsetroot -solid black 2>/dev/null || true
 
 if grep -q "installer=1" /proc/cmdline 2>/dev/null; then
     # ── Mode installateur ────────────────────────────────────────────────────
-    exec xterm -title "USB Antivirus Scanner - Installation" \
+    xterm -title "USB Antivirus Scanner - Installation" \
           -fa "Monospace" -fs 12 \
           -bg "#0d0d1a" -fg "#e0e0e0" \
           -e "sudo /usr/local/bin/install-to-disk.sh"
+    exec sudo /usr/bin/systemctl reboot   # annulation ou échec : redémarrage
 fi
 
 # ── Mode live kiosque ────────────────────────────────────────────────────────
@@ -958,47 +958,23 @@ exec dbus-run-session -- bash -c '
     # Boucle de relance : redémarre uniquement en cas de crash (exit != 0)
     # Si l'\''appli plante immédiatement (< 5s) plusieurs fois de suite, on
     # arrête de boucler en silence et on affiche l'\''erreur à l'\''écran.
-    CRASH_COUNT=0
+    # Kiosque : l application est toujours relancée. Aucun terminal, aucun bureau.
     while true; do
-        START_TS=$(date +%s)
         /usr/local/bin/usb-antivirus >>"'"$LOG_FILE"'" 2>&1
-        RC=$?
-        END_TS=$(date +%s)
-        [[ $RC -eq 0 ]] && break
-
-        if (( END_TS - START_TS < 5 )); then
-            CRASH_COUNT=$((CRASH_COUNT + 1))
-        else
-            CRASH_COUNT=0
-        fi
-
-        if (( CRASH_COUNT >= 3 )); then
-            xterm -title "USB Antivirus Scanner - ERREUR AU DEMARRAGE" \
-                  -fa "Monospace" -fs 12 \
-                  -bg "#3a0d0d" -fg "#f0f0f0" \
-                  -e "echo Application arrêtée avec le code $RC (x$CRASH_COUNT); \
-                      echo; echo Dernières lignes du log :; echo; \
-                      tail -n 60 '"$LOG_FILE"'; echo; \
-                      read -r -p \"Entrée pour réessayer...\"" || true
-            CRASH_COUNT=0
-        fi
-        sleep 1
+        sleep 2
     done
-
-    kill "$OB_PID" 2>/dev/null || true
-    exec xfce4-session
 '
 SESSION
 chmod 755 /usr/local/bin/usb-antivirus-session.sh
 
-# ── Session pour le système INSTALLÉ (xfwm4 + application installée) ─────────
+# ── Session pour le système INSTALLÉ (OpenBox + application installée) ─────────
 cat > /usr/local/bin/usb-antivirus-session-installed.sh << 'SESSION'
 #!/bin/bash
 # =============================================================================
 # usb-antivirus-session-installed.sh  –  Session kiosque sur système installé
 #
-# Utilise xfwm4 comme gestionnaire de fenêtres (plus robuste pour un système
-# installé pérenne). L'application redémarre automatiquement.
+# Utilise OpenBox, verrouillé comme en mode live (aucun raccourci ni menu).
+# L’application redémarre automatiquement.
 # =============================================================================
 export DISPLAY=:0
 USER_NAME="$(id -un)"
@@ -1022,40 +998,16 @@ LOG_FILE="$LOG_DIR/session.log"
 
 # Session complète (WM + appli) sous un vrai bus D-Bus de session.
 exec dbus-run-session -- bash -c '
-    xfwm4 --compositor=off >/tmp/xfwm4-antivirus.log 2>&1 &
+    openbox --replace >/tmp/openbox-antivirus.log 2>&1 &
     WM_PID=$!
     sleep 1
     xsetroot -solid black 2>/dev/null || true
 
-    CRASH_COUNT=0
+    # Kiosque : l application est toujours relancée. Aucun terminal, aucun bureau.
     while true; do
-        START_TS=$(date +%s)
         /usr/local/bin/usb-antivirus >>"'"$LOG_FILE"'" 2>&1
-        RC=$?
-        END_TS=$(date +%s)
-        [[ $RC -eq 0 ]] && break
-
-        if (( END_TS - START_TS < 5 )); then
-            CRASH_COUNT=$((CRASH_COUNT + 1))
-        else
-            CRASH_COUNT=0
-        fi
-
-        if (( CRASH_COUNT >= 3 )); then
-            xterm -title "USB Antivirus Scanner - ERREUR AU DEMARRAGE" \
-                  -fa "Monospace" -fs 12 \
-                  -bg "#3a0d0d" -fg "#f0f0f0" \
-                  -e "echo Application arrêtée avec le code $RC (x$CRASH_COUNT); \
-                      echo; echo Dernières lignes du log :; echo; \
-                      tail -n 60 '"$LOG_FILE"'; echo; \
-                      read -r -p \"Entrée pour réessayer...\"" || true
-            CRASH_COUNT=0
-        fi
-        sleep 1
+        sleep 2
     done
-
-    kill "$WM_PID" 2>/dev/null || true
-    exec xfce4-session
 '
 SESSION
 chmod 755 /usr/local/bin/usb-antivirus-session-installed.sh
@@ -1075,7 +1027,7 @@ XSESSION
 cat > /usr/share/xsessions/usb-antivirus-installed.desktop << 'XSESSION'
 [Desktop Entry]
 Name=USB Antivirus Installed
-Comment=Scanner antiviral USB (système installé, kiosque xfwm4)
+Comment=Scanner antiviral USB (système installé, kiosque OpenBox)
 Exec=/usr/local/bin/usb-antivirus-session-installed.sh
 TryExec=/usr/local/bin/usb-antivirus-session-installed.sh
 Type=Application
@@ -1113,7 +1065,9 @@ part() {
 }
 
 # Détection des disques disponibles (exclure loop et le media live)
-LIVE_DEV=$(findmnt -n -o SOURCE / 2>/dev/null | sed 's|/dev/||;s|[0-9]*$||' || true)
+LIVE_SRC=$(findmnt -n -o SOURCE /run/live/medium 2>/dev/null || true)
+LIVE_DEV=$(lsblk -no PKNAME "$LIVE_SRC" 2>/dev/null | head -n1 || true)
+[ -n "$LIVE_DEV" ] || LIVE_DEV=$(basename "${LIVE_SRC:-aucun}")
 DISKS=$(lsblk -d -o NAME,SIZE,MODEL -n | grep -v "^loop" | grep -v "^${LIVE_DEV}" || true)
 
 if [ -z "$DISKS" ]; then
@@ -1205,7 +1159,7 @@ for svc in live-boot live-config live-tools live-config-components; do
 done
 rm -f "$TARGET_MNT/etc/live/boot.conf" 2>/dev/null || true
 
-# ── LightDM : basculer sur la session "installée" (xfwm4 kiosque) ─────────────
+# ── LightDM : basculer sur la session "installée" (OpenBox kiosque) ─────────────
 mkdir -p "$TARGET_MNT/etc/lightdm/lightdm.conf.d"
 cat > "$TARGET_MNT/etc/lightdm/lightdm.conf.d/50-autologin.conf" << 'LIGHTDM_EOF'
 [Seat:*]
@@ -1233,8 +1187,20 @@ GRUB_DEFAULT=0
 GRUB_TIMEOUT=3
 GRUB_DISTRIBUTOR="USB Antivirus Scanner"
 GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"
-GRUB_CMDLINE_LINUX=""
+GRUB_CMDLINE_LINUX="panic=10"
+GRUB_DISABLE_RECOVERY=true
 GRUBCFG
+
+cat > "$TARGET_MNT/etc/grub.d/01_password" << GPW
+#!/bin/sh
+cat << 'PWEOF'
+set superusers="maintenance"
+password_pbkdf2 maintenance $(cat "$TARGET_MNT/etc/bastion-grub.pwhash")
+PWEOF
+GPW
+chmod 755 "$TARGET_MNT/etc/grub.d/01_password"
+sed -i 's/^CLASS="/CLASS="--unrestricted /' "$TARGET_MNT/etc/grub.d/10_linux"
+rm -f "$TARGET_MNT/etc/sudoers.d/live"
 
 whiptail --title "$TITLE" --infobox "Installation du chargeur d'amorçage GRUB..." 5 58
 mount --bind /dev  "$TARGET_MNT/dev"
@@ -1350,18 +1316,10 @@ if [ -d /var/lib/yara-rules ]; then
     echo "   $YR règle(s) YARA disponibles"
 fi
 
-# ── 3. Répertoire du scanner ──────────────────────────────────────────────────
-echo ">> Permissions scanner..."
-if [ -d /opt/usb-antivirus ]; then
-    chmod 644 /opt/usb-antivirus/*.py 2>/dev/null || true
-    chmod 755 /opt/usb-antivirus
-fi
-
 # ── 4. Reconfiguration autologin LightDM (session installée) ─────────────────
 # On cible le compte "scanner" copié depuis le live par rsync.
 # Si l'administrateur a créé un autre compte (uid >= 1000), on le détecte.
-REAL_USER=$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1; exit}' /etc/passwd)
-REAL_USER="${REAL_USER:-scanner}"
+REAL_USER=scanner
 echo ">> Autologin → $REAL_USER (session usb-antivirus-installed)"
 mkdir -p /etc/lightdm/lightdm.conf.d
 cat > /etc/lightdm/lightdm.conf.d/50-autologin.conf << LDMEOF
@@ -1379,9 +1337,6 @@ DMRC
 [Desktop]
 Session=usb-antivirus-installed
 DMRC
-# sudo sans mot de passe
-echo "$REAL_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/antivirus-user
-chmod 0440 /etc/sudoers.d/antivirus-user
 chown -R "$REAL_USER:$REAL_USER" "/home/$REAL_USER" 2>/dev/null || true
 
 # ── 5. Auto-désactivation du service ─────────────────────────────────────────
@@ -1399,6 +1354,7 @@ cat > config/includes.chroot/etc/systemd/system/antivirus-post-install.service <
 Description=Configuration post-installation USB Antivirus Scanner
 After=multi-user.target
 ConditionPathExists=/usr/lib/antivirus-installer/post-install.sh
+ConditionKernelCommandLine=!boot=live
 
 [Service]
 Type=oneshot
@@ -1447,52 +1403,17 @@ allow=ro,nosuid,nodev,noexec,nosymfollow,sync,flush,utf8,shortname,umask,dmask,f
 UDISKS
 ok "Durcissement FS (modprobe + udisks2) → includes.chroot"
 
-# ── Application Python ────────────────────────────────────────────────────────
-APP_CHROOT="config/includes.chroot/opt/usb-antivirus"
-mkdir -p "$APP_CHROOT"
-cp -a "$CODE_DIR"/*.py "$APP_CHROOT/"
-ok "$(find "$APP_CHROOT" -name '*.py' | wc -l) fichier(s) Python copié(s) → $APP_CHROOT"
-
-# Vérification de syntaxe au moment du build : un fichier avec une erreur
-# de syntaxe planterait silencieusement au démarrage du kiosque (voir le
-# problème utils.py manquant précédent) — on préfère faire échouer le
-# build immédiatement avec un message clair.
-if python3 -m py_compile "$APP_CHROOT"/*.py 2>/tmp/pycompile.log; then
-    ok "Syntaxe Python vérifiée (py_compile)"
-else
-    cat /tmp/pycompile.log
-    err "Erreur de syntaxe détectée dans le code Python — voir ci-dessus"
-fi
-
-# ── Répertoire PDFs (../pdf/ relatif au code = /opt/pdf/) ─────────────────────
-PDF_CHROOT="config/includes.chroot/opt/pdf"
-mkdir -p "$PDF_CHROOT"
-# Copier les PDFs présents dans ../pdf/ sur la machine de build, si disponibles
-PDF_SRC="$(dirname "$WORK_DIR")/../pdf"
-if [[ -d "$PDF_SRC" ]]; then
-    PDF_COUNT=$(find "$PDF_SRC" -maxdepth 1 -name "*.pdf" | wc -l)
-    if [[ "$PDF_COUNT" -gt 0 ]]; then
-        cp -v "$PDF_SRC"/*.pdf "$PDF_CHROOT/"
-        ok "$PDF_COUNT PDF(s) intégré(s) dans le chroot ($PDF_CHROOT)"
-    else
-        ok "Dossier pdf/ trouvé mais vide — le répertoire /opt/pdf/ sera créé vide"
-    fi
-else
-    warn "Dossier pdf/ introuvable ($PDF_SRC) — /opt/pdf/ sera vide au démarrage"
-    warn "Ajoutez des PDFs via le panneau Admin → onglet 📄 PDFs"
-fi
-
-# ── Logo (../img/logo.png relatif au code = /opt/img/logo.png) ────────────────
-IMG_CHROOT="config/includes.chroot/opt/img"
-mkdir -p "$IMG_CHROOT"
-LOGO_SRC="$(pwd)/../img/logo.png"
-if [[ -f "$LOGO_SRC" ]]; then
-    cp -v "$LOGO_SRC" "$IMG_CHROOT/logo.png"
-    ok "Logo copié → $IMG_CHROOT/logo.png"
-else
-    warn "Logo introuvable ($LOGO_SRC) — l'interface utilisera le texte de remplacement"
-    warn "Placez votre logo dans ../img/logo.png et relancez le build"
-fi
+# ── Application (paquet .deb : code, PDF et logo) ────────────────────────────
+REPO_DIR="$CODE_DIR/.."
+python3 -c 'import pathlib,sys; [compile(f.read_bytes(), str(f), "exec") for f in pathlib.Path(sys.argv[1]).glob("*.py")]' "$CODE_DIR" \
+    || err "Erreur de syntaxe dans le code Python"
+rm -f "$REPO_DIR"/bastion-antivirus_*_all.deb
+bash "$REPO_DIR/build-deb.sh"
+rm -rf config/includes.chroot/opt          # restes des builds précédents
+mkdir -p config/packages.chroot
+rm -f config/packages.chroot/bastion-antivirus_*.deb
+cp "$REPO_DIR"/bastion-antivirus_*_all.deb config/packages.chroot/
+ok "Paquet bastion-antivirus intégré"
 
 # ── Bases ClamAV : pré-téléchargement sur la machine de build ─────────────────
 step "Pré-téléchargement de la base ClamAV (machine de build)..."
@@ -1953,16 +1874,9 @@ JOURNAUX
 =============================================================================
 EOF
 
-# Règle polkit : sudo sans mot de passe pour le scanner (install-to-disk)
-mkdir -p "config/includes.chroot/etc/polkit-1/rules.d"
-cat > "config/includes.chroot/etc/polkit-1/rules.d/49-scanner-sudo.rules" << 'EOF'
-polkit.addRule(function(action, subject) {
-    if (action.id.indexOf("org.freedesktop.policykit") === 0 &&
-        subject.isInGroup("sudo")) {
-        return polkit.Result.YES;
-    }
-});
-EOF
+# Aucune règle polkit permissive ; empreinte GRUB pour le système installé
+rm -f config/includes.chroot/etc/polkit-1/rules.d/49-scanner-sudo.rules
+echo "$GRUB_PWHASH" > config/includes.chroot/etc/bastion-grub.pwhash
 
 ok "Tous les fichiers de configuration générés"
 
@@ -1970,13 +1884,11 @@ ok "Tous les fichiers de configuration générés"
 cat > config/hooks/normal/0400-permissions.hook.chroot << 'HOOK'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-chmod 0644 /opt/usb-antivirus/*.py
-chmod 0755 /opt/usb-antivirus /usr/local/bin/usb-antivirus \
+chmod 0755 /usr/local/bin/usb-antivirus \
     /usr/local/bin/usb-antivirus-session.sh \
     /usr/local/bin/usb-antivirus-session-installed.sh 2>/dev/null || true
-chown -R scanner:scanner /home/scanner /opt/pdf /opt/img 2>/dev/null || true
+chown -R scanner:scanner /home/scanner 2>/dev/null || true
 install -d -o scanner -g scanner -m 0755 /var/log/usb-antivirus
-python3 -m compileall -q /opt/usb-antivirus
 command -v chkrootkit >/dev/null 2>&1 \
     || echo ">>> [Hook Permissions] ⚠ chkrootkit absent de l'image" >&2
 HOOK
@@ -2002,6 +1914,8 @@ UI vesamenu.c32
 DEFAULT live
 TIMEOUT 150
 PROMPT 0
+NOESCAPE 1
+ALLOWOPTIONS 0
 
 MENU TITLE USB Antivirus Scanner v2.0 - Menu de demarrage
 
@@ -2030,22 +1944,24 @@ mkdir -p config/includes.binary/boot/grub
 cat > config/includes.binary/boot/grub/grub.cfg << GRUBMENU
 set default=0
 set timeout=15
+set superusers="maintenance"
+password_pbkdf2 maintenance ${GRUB_PWHASH}
 
 if [ x\$feature_all_video_module = xy ]; then
   insmod all_video
 fi
 
-menuentry "Demarrer en mode Live (scanner antiviral)" {
+menuentry "Demarrer en mode Live (scanner antiviral)" --unrestricted {
   linux /live/vmlinuz ${BOOT_PARAMS}
   initrd /live/initrd.img
 }
 
-menuentry "Installer sur le disque (kiosque persistant)" {
+menuentry "Installer sur le disque (kiosque persistant)" --unrestricted {
   linux /live/vmlinuz ${BOOT_PARAMS} installer=1
   initrd /live/initrd.img
 }
 
-menuentry "Demarrer en mode Live - Sans echec (nomodeset)" {
+menuentry "Demarrer en mode Live - Sans echec (nomodeset)" --unrestricted {
   linux /live/vmlinuz ${BOOT_PARAMS} nomodeset
   initrd /live/initrd.img
 }
@@ -2080,6 +1996,8 @@ UI vesamenu.c32
 DEFAULT live
 TIMEOUT 150
 PROMPT 0
+NOESCAPE 1
+ALLOWOPTIONS 0
 
 MENU TITLE USB Antivirus Scanner v2.0 - Menu de demarrage
 
@@ -2114,22 +2032,24 @@ write_grub() {
     cat > "\$CFG" << GRUBMENU
 set default=0
 set timeout=15
+set superusers="maintenance"
+password_pbkdf2 maintenance ${GRUB_PWHASH}
 
 if [ x\\\$feature_all_video_module = xy ]; then
   insmod all_video
 fi
 
-menuentry "Demarrer en mode Live (scanner antiviral)" {
+menuentry "Demarrer en mode Live (scanner antiviral)" --unrestricted {
   linux /live/vmlinuz \${BOOT_PARAMS}
   initrd /live/initrd.img
 }
 
-menuentry "Installer sur le disque (kiosque persistant)" {
+menuentry "Installer sur le disque (kiosque persistant)" --unrestricted {
   linux /live/vmlinuz \${BOOT_PARAMS} installer=1
   initrd /live/initrd.img
 }
 
-menuentry "Demarrer en mode Live - Sans echec (nomodeset)" {
+menuentry "Demarrer en mode Live - Sans echec (nomodeset)" --unrestricted {
   linux /live/vmlinuz \${BOOT_PARAMS} nomodeset
   initrd /live/initrd.img
 }
@@ -2193,9 +2113,9 @@ echo "║  ClamAV      : $CV_COUNT fichier(s) de base officielle(s)"
 echo "║  Signatures  : $TP_COUNT fichier(s) tiers (Sanesecurity, InterServer, URLhaus)"
 echo "║  Avast       : installé (licence requise via panneau Admin)"
 echo "║  YARA        : $YR_COUNT règle(s) signature-base incluses"
-echo "║  chkrootkit  : installé (lancement manuel : sudo chkrootkit)"
+echo "║  chkrootkit  : installé (depuis le panneau Admin)"
 echo "║  Clavier     : AZERTY (fr)"
-echo "║  Autologin   : scanner  (sudo sans mot de passe)"
+echo "║  Autologin   : scanner  (sans mot de passe utilisable, sudo restreint)"
 echo "║  Code admin  : 0000  (À CHANGER au premier démarrage !)"
 echo "╠══════════════════════════════════════════════════════════════╣"
 echo "║  MENU DE DÉMARRAGE (BIOS syslinux + UEFI GRUB) :            ║"
@@ -2210,10 +2130,11 @@ echo "║               → dispatcher /proc/cmdline                    ║"
 echo "║                   installer=1 → install-to-disk.sh (rsync) ║"
 echo "║                   (rien)      → /usr/local/bin/usb-antivirus║"
 echo "║    Installé : LightDM → usb-antivirus-installed.desktop     ║"
-echo "║               → usb-antivirus-session-installed.sh (xfwm4) ║"
+echo "║               → usb-antivirus-session-installed.sh (OpenBox)║"
 echo "╠══════════════════════════════════════════════════════════════╣"
 echo "║  KIOSK HARDENING :                                          ║"
 echo "║    • OpenBox rc.xml : fullscreen, no-decor, no menu         ║"
+echo "║    • Aucun shell : consoles masquées, boot non modifiable   ║"
 echo "║    • Xorg DontZap + DontVTSwitch                            ║"
 echo "║    • Anti-veille (logind + sleep.conf)                      ║"
 echo "╠══════════════════════════════════════════════════════════════╣"
