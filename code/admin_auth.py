@@ -18,6 +18,7 @@ Onglets du panneau :
 """
 
 import os
+import shlex
 import subprocess
 import tkinter as tk
 from tkinter import font as tkfont, ttk, messagebox
@@ -34,12 +35,17 @@ from secure_credentials import SecureCredentialStore
 # ── Commandes planifiées ──────────────────────────────────────────────────────
 FRESHCLAM_CMD    = ("freshclam --datadir=/var/lib/clamav "
                     ">> /var/log/virusscanner_auto.log 2>&1")
-THIRDPARTY_CMD   = ("python3 -c \"from db_manager import DBManager; "
+
+_APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
+THIRDPARTY_CMD   = (f"cd {shlex.quote(_APP_DIR)} && "
+                    "python3 -B -c \"from db_manager import DBManager; "
                     "DBManager(None).download_third_party_sigs()\" "
                     ">> /var/log/virusscanner_auto.log 2>&1")
 AVAST_UPDATE_CMD = ("avast update "
                     ">> /var/log/virusscanner_auto.log 2>&1")
-YARA_UPDATE_CMD  = ("python3 -c \"from db_manager import DBManager; "
+YARA_UPDATE_CMD  = (f"cd {shlex.quote(_APP_DIR)} && "
+                    "python3 -B -c \"from db_manager import DBManager; "
                     "DBManager(None).update_yara_online()\" "
                     ">> /var/log/virusscanner_auto.log 2>&1")
 
