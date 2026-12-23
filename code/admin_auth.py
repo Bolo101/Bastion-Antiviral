@@ -58,6 +58,16 @@ _CRON_TASKS: dict = {
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+def _is_live_system() -> bool:
+    """Vrai si la borne a démarré en mode live (paramètre noyau boot=live).
+    En cas de doute, le système est traité comme installé."""
+    try:
+        with open("/proc/cmdline", encoding="utf-8") as f:
+            return "boot=live" in f.read().split()
+    except OSError:
+        return False
+
+
 class AdminAuthManager:
     _CRON_TAG = "# virusscanner_auto"   # tag legacy (compatibilité)
 
@@ -315,8 +325,18 @@ class AdminPanel:
             messagebox.showerror("Accès refusé", "Code incorrect.",
                                  parent=self._parent)
             return
-        if self._auth.is_default_code() and not self._force_new_code(code):
-            return
+        if self._auth.is_default_code():
+            if not _is_live_system():
+                # Système installé : le code d'usine doit être remplacé
+                if not self._force_new_code(code):
+                    return
+            else:
+                messagebox.showwarning(
+                    "Code par défaut",
+                    "⚠  Le code est toujours '0000'.\n"
+                    "Changez-le dans l'onglet 'Sécurité'.",
+                    parent=self._parent
+                )
         self._open()
 
     def _open(self) -> None:

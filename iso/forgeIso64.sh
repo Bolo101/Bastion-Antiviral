@@ -1316,6 +1316,9 @@ if [ -d /var/lib/yara-rules ]; then
     echo "   $YR règle(s) YARA disponibles"
 fi
 
+# Une fois installé, le kiosque n'a plus le droit de lancer l'installateur
+sed -i 's#, /usr/local/bin/install-to-disk.sh ""##' /etc/sudoers.d/scanner
+
 # ── 4. Reconfiguration autologin LightDM (session installée) ─────────────────
 # On cible le compte "scanner" copié depuis le live par rsync.
 # Si l'administrateur a créé un autre compte (uid >= 1000), on le détecte.
@@ -1402,6 +1405,8 @@ defaults=ro,nosuid,nodev,noexec,nosymfollow
 allow=ro,nosuid,nodev,noexec,nosymfollow,sync,flush,utf8,shortname,umask,dmask,fmask,uid,gid,showexec,iocharset,codepage
 UDISKS
 ok "Durcissement FS (modprobe + udisks2) → includes.chroot"
+
+rm -f config/includes.chroot/etc/virusscanner/admin.cred   # reste d'un build précédent
 
 # ── Application (paquet .deb : code, PDF et logo) ────────────────────────────
 REPO_DIR="$CODE_DIR/.."
