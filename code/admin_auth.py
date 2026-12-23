@@ -279,6 +279,22 @@ class AdminPanel:
         self._on_pdf_reload      = on_pdf_reload_viewer
         self._get_scan_stats     = get_scan_stats
 
+    def _force_new_code(self, old: str) -> bool:
+        """Impose un nouveau code avant tout accès avec le code d'usine."""
+        while True:
+            new = ask_admin_code(
+                self._parent,
+                prompt=f"Code d'usine : choisissez un nouveau code\n({MIN_CODE_LENGTH} caractères minimum)")
+            if new is None:
+                return False
+            confirm = ask_admin_code(self._parent, prompt="Confirmez le nouveau code")
+            if confirm is None:
+                return False
+            ok, msg = self._auth.change_code(old, new, confirm)
+            if ok:
+                return True
+            messagebox.showerror("Code refusé", msg, parent=self._parent)
+
     def show(self) -> None:
         code = ask_admin_code(
             self._parent,
@@ -299,13 +315,8 @@ class AdminPanel:
             messagebox.showerror("Accès refusé", "Code incorrect.",
                                  parent=self._parent)
             return
-        if self._auth.is_default_code():
-            messagebox.showwarning(
-                "Code par défaut",
-                "⚠  Le code est toujours '0000'.\n"
-                "Changez-le dans l'onglet 'Sécurité'.",
-                parent=self._parent
-            )
+        if self._auth.is_default_code() and not self._force_new_code(code):
+            return
         self._open()
 
     def _open(self) -> None:
