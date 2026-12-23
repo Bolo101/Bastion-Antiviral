@@ -2,7 +2,7 @@
 # À placer à la racine du dépôt (à côté de code/ et de pdf/)
 set -e
 cd "$(dirname "$0")"
-VERSION=1.0.0
+VERSION=1.1.0
 APP=bastion-antivirus
 B=$(mktemp -d)
 trap 'rm -rf "$B"' EXIT
@@ -26,7 +26,7 @@ cat > "$B/DEBIAN/control" << CTRL
 Package: $APP
 Version: $VERSION
 Architecture: all
-Maintainer: Votre Nom <vous@example.com>
+Maintainer: zkBolo
 Depends: python3, python3-tk, python3-yara, python3-seccomp, python3-pymupdf | python3-fitz, python3-pil, python3-pil.imagetk, bubblewrap, clamav, clamav-freshclam, util-linux, mount, udev, cron, sudo
 Recommends: clamav-daemon, evince, chkrootkit, ntfs-3g
 Description: Borne d'analyse antivirale de supports USB

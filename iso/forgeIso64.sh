@@ -855,7 +855,7 @@ chmod 755 /usr/local/bin/usb-antivirus
 # Les raccourcis clavier sont supprimés.
 mkdir -p /etc/xdg/openbox
 cat > /etc/xdg/openbox/rc.xml << 'XML'
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.1" encoding="UTF-8"?>
 <openbox_config xmlns="http://openbox.org/3.4/rc"
                 xmlns:xi="http://www.w3.org/2001/XInclude">
   <applications>
