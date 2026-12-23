@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
 from config import (
+    SCAN_MAX_SECONDS,
     CLAMAV_DB_DIR,
     YARA_RULES_DIR,
     AVAST_LICENSE_DIR,
@@ -363,11 +364,18 @@ class ScanEngine:
         autorisé par la configuration) en direct. Pas de repli silencieux : si le
         sandbox échoue, SandboxUnavailable remonte et le moteur n'est pas lancé."""
         if sandboxed:
-            return Sandbox(label).popen(
+            proc = Sandbox(label).popen(
                 cmd, ro_binds=ro_binds, targets=targets, extra_ro=extra_ro,
                 exec_paths=exec_paths, **popen_kw)
-        self._unsandboxed = True
-        return subprocess.Popen(cmd, **popen_kw)
+        else:
+            self._unsandboxed = True
+            proc = subprocess.Popen(cmd, **popen_kw)
+        # Durée maximale : un support piégé ne doit pas bloquer la borne.
+        # L'arrêt forcé donne un code anormal, donc une analyse incomplète.
+        watchdog = threading.Timer(SCAN_MAX_SECONDS, proc.kill)
+        watchdog.daemon = True
+        watchdog.start()
+        return proc
 
     # ══════════════════════════════════════════════════════════════════════════
     # Scan principal
@@ -578,6 +586,10 @@ class ScanEngine:
             "--max-files=0",
             "--scan-archive=yes",
             "--alert-broken",
+            # Sans ces options : contenu ignoré en silence et déclaré sain
+            "--alert-encrypted=yes",
+            "--alert-exceeds-max=yes",
+            "--max-dir-recursion=100000",
             "--detect-pua=yes",
         ]
         cmd.extend(targets)
@@ -632,13 +644,11 @@ class ScanEngine:
 
         # ── 4. Filet de sécurité : compteur nul alors que le scan a tourné ────
         if result.scanned_clamav == 0 and not result.stopped and rc in (0, 1):
-            estimated = self._count_files(targets)
-            if estimated > 0:
-                result.scanned_clamav = estimated
-                result.scanned = max(result.scanned, estimated)
+            if self._count_files(targets) > 0:
+                msg = "ClamAV : aucun fichier analysé alors que le support en contient."
+                result.errors.append(msg)
                 if cb:
-                    cb(f"[ClamAV] {estimated} fichier(s) parcourus (comptage direct).",
-                       "info")
+                    cb(msg, "warn")
 
         # ── 5. Analyse terminée normalement ? ─────────────────────────────────
         if rc in (0, 1) and not result.stopped:
@@ -659,6 +669,13 @@ class ScanEngine:
             threat = parts[1].replace(" FOUND", "").strip() if len(parts) == 2 else line
             result.scanned_clamav += 1
             result.scanned        += 1
+            # Contenu chiffré ou hors limites : NON analysé. Ni sain ni infecté.
+            if threat.startswith(("Heuristics.Encrypted", "Heuristics.Limits.Exceeded")):
+                msg = f"ClamAV : non analysé ({_clean(threat)}) : {_clean(path, 300)}"
+                result.errors.append(msg)
+                if cb:
+                    cb(msg, "warn")
+                return
             self._add_threat(result, targets, path, threat, "ClamAV")
             if cb:
                 cb(f"🚨 ClamAV : {_clean(threat)}  →  {_clean(path, 300)}", "threat")
