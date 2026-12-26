@@ -1,187 +1,45 @@
 # 🛡 Bastion Antiviral
 
-Station de décontamination antivirale pour supports USB, conçue pour fonctionner en mode kiosque (plein écran, sans interaction clavier nécessaire). L'interface affiche en permanence des documents PDF de sensibilisation ou de communication pendant que l'analyse se déroule en arrière-plan.
-
----
-
-## Sommaire
-
-- [Aperçu](#aperçu)
-- [Arborescence du projet](#arborescence-du-projet)
-- [Fonctionnalités](#fonctionnalités)
-- [Prérequis](#prérequis)
-- [Installation](#installation)
-- [Créer l'ISO](#créer-liso)
-- [Lancement](#lancement)
-- [Interface utilisateur](#interface-utilisateur)
-- [Panneau d'administration](#panneau-dadministration)
-- [Visionneuse PDF](#visionneuse-pdf)
-- [Moteurs antivirus](#moteurs-antivirus)
-- [Structure des modules](#structure-des-modules)
-
----
-
-## Aperçu
-
-Bastion Antiviral est une application Python/Tkinter qui tourne en plein écran sur une station dédiée (ou en mode live depuis un ISO). Elle détecte automatiquement les clés USB branchées, les analyse en parallèle avec plusieurs moteurs antivirus (ClamAV, Avast, YARA), et affiche le résultat dans un journal horodaté. L'accès aux réglages est protégé par un code administrateur.
+Station de décontamination pour supports USB, en plein écran : on branche une clé, on l’analyse, on obtient un verdict. Des documents de sensibilisation défilent pendant ce temps.
 
 <div style="display: flex; align-items: center;">
   <img src="./img/gui.png" alt="GUI" width="600" style="margin-right: 20px;">
 </div>
 
----
+## Principe de fonctionnement
 
-## Arborescence du projet
+La station joue le rôle d’un sas : la clé y est examinée avant d’entrer dans le reste du système d’information.
 
-```
-.
-├── code/
-│   ├── admin_auth.py       # Authentification et panneau d'administration
-│   ├── config.py           # Chemins et constantes globales
-│   ├── db_manager.py       # Mise à jour des bases de signatures
-│   ├── gui.py              # Interface graphique principale (Tkinter)
-│   ├── log_handler.py      # Journalisation et export PDF des sessions
-│   ├── main.py             # Point d'entrée
-│   ├── pdf_viewer.py       # Visionneuse PDF cyclique (PyMuPDF)
-│   ├── sandbox.py          # Isolation de chaque analyse (bubblewrap + seccomp)
-│   ├── sandbox_selftest.py # Vérification du sandbox avec EICAR (sudo)
-│   ├── reports.py          # Rapports des supports compromis (locaux) + Evince
-│   ├── validated_supports.py # Registre des supports validés
-│   ├── export_manager.py   # Export sûr vers un support validé
-│   ├── userns_exec.py      # Helper : user namespace « identité »
-│   ├── landlock_exec.py    # Helper : interdit execve hors /usr (Landlock)
-│   ├── scanner.py          # Moteur de scan et résultats
-│   ├── yara_worker.py      # Worker YARA exécuté dans le sandbox
-│   ├── usb_manager.py      # Détection et montage des partitions USB
-│   └── utils.py            # Fonctions utilitaires partagées
-├── iso/
-│   ├── makefile            # Génération de l'ISO ou démarrage en mode live
-│   └── iso-64-bits/
-│       └── forgeIso64.sh # Script de construction de l'image 64 bits
-├── pdf/
-│   └── *.pdf               # Documents affichés en boucle (sensibilisation, communication…)
-└── README.md
+```mermaid
+flowchart LR
+    A[Clé USB] -->|montage en lecture seule| B[Bac à sable isolé]
+    B --> C[ClamAV]
+    B --> D[YARA]
+    B --> E[Avast, optionnel]
+    C & D & E --> F{Verdict}
+    F -->|sain et complet| G[Support validé]
+    F -->|menace| H[Rapport PDF sur la borne]
+    F -->|erreur| I[Analyse incomplète : non validé]
 ```
 
----
+- **Rien n’est écrit sur la clé analysée.** Les fichiers infectés ne sont ni supprimés ni modifiés.
+- **Chaque moteur est isolé**, sans réseau, pour qu’un fichier piégé ne puisse pas atteindre la station.
+- **Un doute n’est jamais un « sain ».** Toute analyse refusée ou partielle est signalée.
 
-## Fonctionnalités
+Aucun antivirus ne détecte tout : un résultat « aucune menace » réduit le risque sans le supprimer.
 
-**Analyse USB**
-- Détection automatique et en temps réel des clés USB branchées
-- Sélection multi-supports : plusieurs clés peuvent être analysées simultanément (scans parallèles par threading)
-- Modes de scan : rapide (*quick*) ou complet (*full*)
-- Supports **toujours montés en lecture seule** : les fichiers infectés ne sont ni supprimés ni modifiés, rien n'est écrit sur le support
-- Rapport conservé **sur la borne uniquement**, et **seulement pour les supports compromis** (voir « Rapports et supports validés »)
-- Statistiques cumulées par session (fichiers analysés, menaces détectées, hachages uniques)
+## Comment utiliser l’outil
 
-**Moteurs antivirus**
-- **ClamAV** — moteur open-source, mise à jour via `freshclam` ou depuis une clé USB
-- **Avast** — moteur commercial (licence requise), mise à jour de la base VPS
-- **YARA** — règles personnalisées, importables depuis GitHub ou une clé USB
+1. Branchez la clé USB : elle apparaît dans la liste.
+2. Sélectionnez un ou plusieurs supports.
+3. Cliquez sur **Lancer l’analyse** (**Annuler** pour interrompre).
+4. Lisez le verdict dans le journal.
+   - **Aucune menace** : le support est validé.
+   - **Menace détectée** : n’utilisez pas la clé et prévenez le responsable.
+   - **Analyse incomplète** : considérez la clé comme suspecte.
+5. Retirez la clé.
 
-**Interface**
-- Affichage plein écran, adapté aux bornes en libre-service
-- Journal d'activité colorisé en temps réel (info / avertissement / menace / ok)
-- Bandeau d'état permanent des moteurs actifs
-- Export du journal de session en PDF
-- Visionneuse PDF cyclique pour diffusion de contenus de sensibilisation
-
-**Administration (protégée par code)**
-- Sélection des moteurs actifs et du mode de scan
-- Mise à jour des bases de signatures (en ligne ou depuis USB)
-- Planification automatique via crontab (ClamAV, Avast, YARA, signatures tierces)
-- Export et purge des journaux
-- Analyse système complète (ClamAV, chkrootkit)
-- Changement du code administrateur
-- Arrêt ou redémarrage propre de la station
-
----
-
-## Prérequis
-
-| Élément | Version minimale |
-|---|---|
-| Python | 3.9+ |
-| Tkinter | inclus dans Python standard |
-| ClamAV | `apt install clamav clamav-daemon` |
-| PyMuPDF | `pip install pymupdf` |
-| Pillow | `pip install pillow` |
-| Avast (optionnel) | paquet `.deb` officiel + licence |
-| bubblewrap + python3-seccomp | `apt install bubblewrap python3-seccomp` (isolation des analyses) |
-| Evince | `apt install evince` (consultation des rapports, panneau d'administration) |
-
-> L'application **doit être lancée avec les droits root** (`sudo`) pour accéder aux périphériques USB et exécuter les commandes système.
-
----
-
-## Installation
-
-```bash
-# 1. Cloner le dépôt
-git clone <url-du-depot>
-cd usb-antivirus-scanner
-
-# 2. Installer les dépendances Python
-pip install pymupdf pillow
-
-# 3. Installer ClamAV et mettre à jour la base virale
-sudo apt install clamav clamav-daemon
-sudo freshclam
-
-# 4. (Optionnel) Placer vos documents PDF dans le dossier pdf/
-cp mes_documents/*.pdf pdf/
-```
-
----
-
-## Créer l'ISO
-
-Le `makefile` situé dans `iso/` permet de construire une image ISO bootable basée sur XFCE 64 bits, intégrant directement l'application. Deux modes sont disponibles :
-
-```bash
-cd iso
-
-# Construire l'image ISO d'installation
-make
-```
-
-Le script `xfce-64-bits/forgeIsoXfce.sh` prend en charge la construction de l'image de base, l'intégration des paquets nécessaires et la configuration du démarrage automatique de l'application.
-
-
-## Télécharger l'iso
-
-[Archive iso download](https://archive.net)
-Hash : f5102b4e0fb7e6ed5af1bd86c898aa1724fa3081bd770628476925ca3933309c
-
----
-
-## Lancement
-
-```bash
-# Depuis le dossier code/
-sudo python3 main.py
-```
-
-Au premier démarrage, le code administrateur par défaut est **`0000`**. Il est **fortement conseillé** de le modifier immédiatement depuis le panneau d'administration (onglet 🔑 Sécurité).
-
----
-
-## Interface utilisateur
-
-L'écran est divisé en deux zones principales :
-
-**Colonne gauche**
-- Liste des supports USB détectés avec leur taille et leur état de montage
-- Journal d'activité horodaté avec code couleur
-- Boutons *Lancer l'analyse* / *Annuler*
-
-**Colonne droite**
-- Visionneuse PDF : affiche en boucle les documents du dossier `pdf/`, à raison d'une page toutes les 35 secondes
-
----
-
-## Panneau d'administration
+### Panneau d’administration
 
 Accessible via le bouton **⚙ Administration** (en haut à droite) après saisie du code. Le panneau est organisé en onglets :
 
@@ -211,7 +69,7 @@ Le dossier `pdf/` contient les documents diffusés en boucle sur la partie droit
 - Tout fichier `.pdf` déposé dans le dossier est automatiquement pris en compte au prochain cycle.
 - Dépendances requises : `pymupdf` et `pillow`.
 
----
+Sur un système installé, le code d’usine `0000` doit être remplacé au premier accès (**8 caractères minimum**). En mode live, l’application affiche un avertissement : changez-le avant usage.
 
 ## Moteurs antivirus
 
@@ -226,12 +84,41 @@ Moteur commercial optionnel. Nécessite l'installation du paquet Avast pour Linu
 ### YARA
 Moteur de détection par règles personnalisées. Les règles (`.yar` / `.yara`) peuvent être téléchargées depuis le dépôt [signature-base](https://github.com/Neo23x0/signature-base) sur GitHub ou importées manuellement depuis une clé USB.
 
----
+## Installation
+
+### Construire l’ISO
+```bash
+git clone -b package https://github.com/Bolo101/Bastion-Antiviral.git
+cd Bastion-Antiviral
+```
+
+```bash
+cd iso && make
+```
+```bash
+# /dev/sdX : la clé USB (vérifiez avec lsblk, son contenu sera effacé)
+sudo dd if=bastion-antiviral-v2.0.iso of=/dev/sdX bs=4M status=progress conv=fsync
+```
+
+Les images 64 bits protègent le menu GRUB : le démarrage normal est libre, mais toute modification des options demande un mot de passe aléatoire, généré à la construction et conservé nulle part.
+
+### Paquet Debian
+```bash
+./build-deb.sh
+sudo apt install ./bastion-antivirus_1.1.0_all.deb
+```
+
+```bash
+sudo freshclam          # base virale
+sudo bastion-antivirus
+```
+
+Les documents affichés sont les PDF du dossier `pdf/`, parcourus par ordre alphabétique, une page toutes les 35 secondes.
 
 ## Sécurité
 
 - L'application requiert les droits `root` pour monter les partitions USB et exécuter les commandes système.
-- Le code administrateur est stocké sous forme de condensat SHA-256 dans `/etc/virusscanner/admin.json` (permissions `600`).
+- Le code administrateur est haché (PBKDF2-HMAC-SHA256, sel aléatoire) dans `/etc/virusscanner/admin.cred`, avec un délai croissant après les échecs.
 - **Isolation des analyses** : voir ci-dessous.
 - **Lecture seule stricte** et **rapports locaux** : voir « Rapports et supports validés ».
 - La fermeture de la fenêtre principale est elle-même protégée par le code administrateur, rendant l'interface résistante aux manipulations non autorisées en contexte kiosque.
@@ -307,8 +194,15 @@ Le noyau hôte analyse lui-même la structure du système de fichiers au montage
 - Le filtre seccomp est généré et testé sur x86-64 uniquement.
 - Le comportement d'Avast dans le sandbox dépend du produit installé : utiliser `sandbox_selftest.py`.
 
----
+## Structure
+
+```text
+code/          application (interface, analyse, bac à sable, rapports)
+iso/           construction de l’ISO
+pdf/           documents de sensibilisation
+build-deb.sh   paquet Debian
+```
 
 ## Licence
 
-TODO
+Ce projet est sous licence [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/). Voir le fichier `LICENSE`.
