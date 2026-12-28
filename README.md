@@ -93,7 +93,8 @@ cd Bastion-Antiviral
 ```
 
 ```bash
-cd iso && make
+make          # depuis la racine du dépôt
+make clean    # supprime le dossier de construction
 ```
 ```bash
 # /dev/sdX : la clé USB (vérifiez avec lsblk, son contenu sera effacé)
