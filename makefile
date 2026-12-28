@@ -19,9 +19,9 @@ all:
 # Build all ISOs
 
 all-iso:
-	@echo "Building all ISOs..."
+	@echo "Building ISO..."
 	@$(MAKE) all
-	@echo "All ISOs built successfully!"
+	@echo "ISO built successfully!"
 
 # Clean target: remove the debian-live-build directory in all folders
 
