@@ -4,41 +4,35 @@ SCRIPT_ISO    := forgeIso64.sh
 
 DIR_ISO_64     := iso
 
-BUILD_DIR_ISO_64    := ./iso/debian-live-build
+BUILD_DIR_ISO_64    := ./iso/debian-live-build ./iso/debian-live-build-no-avast
 
 # Use sudo automatically when not already running as root
 SUDO := $(if $(filter 0,$(shell id -u)),,sudo)
 
-.PHONY: all kde all-iso clean help
+.PHONY: all no-avast all-iso clean help
+# Une seule construction live-build à la fois, même avec « make -j »
+.NOTPARALLEL:
 
-# Default target: run the script
-
+# Avec Avast (usage propre, sous licence)
 all:
-	cd $(DIR_ISO_64) && chmod +x $(SCRIPT_ISO) && $(SUDO) bash $(SCRIPT_ISO)
+	cd $(DIR_ISO_64) && $(SUDO) env WITH_AVAST=1 bash $(SCRIPT_ISO)
 
-# Build all ISOs
+# Sans Avast (distribuable)
+no-avast:
+	cd $(DIR_ISO_64) && $(SUDO) env WITH_AVAST=0 bash $(SCRIPT_ISO)
 
-all-iso:
-	@echo "Building ISO..."
-	@$(MAKE) all
-	@echo "ISO built successfully!"
-
-# Clean target: remove the debian-live-build directory in all folders
+all-iso: all no-avast
 
 clean:
 	$(SUDO) rm -rf $(BUILD_DIR_ISO_64)
 
-# Help target
-
 help:
-	@echo "Available commands:"
-	@echo "  make all     - Build ISO (64-bit)"
-	@echo "  make clean   - Remove the build directories in all folders"
-
-# Catch-all for invalid commands
+	@echo "make           ISO avec Avast (ne pas redistribuer)"
+	@echo "make no-avast  ISO sans Avast (distribuable)"
+	@echo "make all-iso   les deux ISO"
+	@echo "make clean     supprime les dossiers de construction"
 
 .DEFAULT:
-	@echo "Invalid command: '$@'"
-	@echo ""
+	@echo "Commande inconnue : '$@'"
 	@$(MAKE) help
 	@false

@@ -26,8 +26,16 @@
 set -euo pipefail
 
 # ── Variables ─────────────────────────────────────────────────────────────────
-ISO_NAME="$(pwd)/bastion-antiviral-v2.0.iso"
 WORK_DIR="$(pwd)/debian-live-build"
+# Avast (propriétaire) est inclus par défaut. WITH_AVAST=0 construit une image
+# distribuable ; une image avec Avast ne doit pas être redistribuée sans accord.
+WITH_AVAST="${WITH_AVAST:-1}"
+case "$WITH_AVAST" in
+    1) ISO_NAME="$(pwd)/bastion-antiviral-v2.0.iso" ;;
+    0) ISO_NAME="$(pwd)/bastion-antiviral-v2.0-sans-avast.iso"
+       WORK_DIR="$(pwd)/debian-live-build-no-avast" ;;
+    *) echo "WITH_AVAST doit valoir 0 ou 1" >&2; exit 1 ;;
+esac
 CODE_DIR="$(pwd)/../code"
 SIGBASE_URL="https://github.com/Neo23x0/signature-base/archive/refs/heads/master.zip"
 
@@ -131,6 +139,9 @@ EOF
 #   3. signed-by pointe sur le fichier .asc
 # live-build copie config/archives/*.list.chroot → /etc/apt/sources.list.d/
 # Le hook 0250 gère la clé .asc directement (plus fiable que *.key.chroot).
+rm -f config/archives/avast.* config/hooks/normal/0250-avast-install.hook.chroot \
+      config/includes.chroot/etc/apt/trusted.gpg.d/avast.asc
+if [[ "$WITH_AVAST" == 1 ]]; then
 step "Configuration du dépôt Avast (config/archives)..."
 
 AVAST_GPG_URL="https://repo.avcdn.net/linux-av/doc/avast-gpg-key.asc"
@@ -183,6 +194,7 @@ else
     warn "  sudo apt update && sudo apt install avast avast-fss avast-rest avast-license"
     rm -f "$TMP_ASC"
 fi
+fi  # WITH_AVAST
 
 # ── Liste des paquets ─────────────────────────────────────────────────────────
 step "Définition des paquets..."
@@ -629,6 +641,7 @@ ok "Hook YARA créé"
 #   3. sources.list avec signed-by=/etc/apt/trusted.gpg.d/avast.asc
 #   4. Paquets : avast (moteur) + avast-fss (file shield) + avast-rest (API REST)
 #                + avast-license (outil avastlic pour activation par code)
+if [[ "$WITH_AVAST" == 1 ]]; then
 step "Création du hook d'installation Avast Business (procédure officielle)..."
 cat > config/hooks/normal/0250-avast-install.hook.chroot << 'HOOK'
 #!/bin/bash
@@ -782,6 +795,7 @@ echo ">>> [Hook Avast] ✅ Installation terminée. Licence requise — voir /etc
 HOOK
 chmod +x config/hooks/normal/0250-avast-install.hook.chroot
 ok "Hook Avast Business (procédure officielle) créé"
+fi
 
 # ── Hook 3 : configuration système – OpenBox kiosque ─────────────────────────
 step "Création du hook système (OpenBox + LightDM)..."
@@ -2095,6 +2109,16 @@ ok "ISO : $ISO_FOUND ($(du -h "$ISO_FOUND" | cut -f1))"
 
 ISO_SIZE=$(du -h "$ISO_FOUND" | cut -f1)
 
+# ── Contrôle : le contenu correspond-il à la variante demandée ? ──────────────
+DPKG_STATUS="chroot/var/lib/dpkg/status"
+if [[ "$WITH_AVAST" == 0 ]]; then
+    [[ -f "$DPKG_STATUS" ]] || { echo "Contrôle Avast impossible : $DPKG_STATUS introuvable" >&2; exit 1; }
+    ! grep -qE '^Package: avast' "$DPKG_STATUS" \
+        || { echo "Avast présent dans la variante SANS Avast : ISO non livrée" >&2; exit 1; }
+elif ! grep -qsE '^Package: avast' "$DPKG_STATUS"; then
+    echo "ATTENTION : Avast n'a pas été installé (voir /tmp/lb-build.log)" >&2
+fi
+
 # ── Renommage final ───────────────────────────────────────────────────────────
 step "Finalisation..."
 mv "$ISO_FOUND" "$ISO_NAME"
@@ -2116,7 +2140,7 @@ echo "║  ISO         : $ISO_NAME"
 echo "║  Taille      : $ISO_SIZE"
 echo "║  ClamAV      : $CV_COUNT fichier(s) de base officielle(s)"
 echo "║  Signatures  : $TP_COUNT fichier(s) tiers (Sanesecurity, InterServer, URLhaus)"
-echo "║  Avast       : installé (licence requise via panneau Admin)"
+[[ "$WITH_AVAST" == 1 ]] && echo "║  Avast       : inclus (licence requise) — NE PAS REDISTRIBUER" || echo "║  Avast       : non inclus"
 echo "║  YARA        : $YR_COUNT règle(s) signature-base incluses"
 echo "║  chkrootkit  : installé (depuis le panneau Admin)"
 echo "║  Clavier     : AZERTY (fr)"
