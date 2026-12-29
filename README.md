@@ -79,7 +79,7 @@ Moteur open-source intégré par défaut. La base de signatures est stockée dan
 - **Hors ligne** : depuis un fichier `.cvd` ou `.cld` présent sur une clé USB
 
 ### Avast
-Moteur commercial optionnel. Nécessite l'installation du paquet Avast pour Linux et une licence valide. La base VPS peut être importée depuis une clé USB en environnement isolé.
+Moteur commercial et propriétaire, facultatif. Nécessite l'installation du paquet Avast pour Linux et une licence valide. La base VPS peut être importée depuis une clé USB en environnement isolé.
 
 ### YARA
 Moteur de détection par règles personnalisées. Les règles (`.yar` / `.yara`) peuvent être téléchargées depuis le dépôt [signature-base](https://github.com/Neo23x0/signature-base) sur GitHub ou importées manuellement depuis une clé USB.
@@ -87,18 +87,27 @@ Moteur de détection par règles personnalisées. Les règles (`.yar` / `.yara`)
 ## Installation
 
 ### Construire l’ISO
+
 ```bash
 git clone -b package https://github.com/Bolo101/Bastion-Antiviral.git
 cd Bastion-Antiviral
 ```
 
-```bash
-make          # depuis la racine du dépôt
-make clean    # supprime le dossier de construction
-```
+### Avec ou sans Avast
+
+Aucune image contenant Avast n’est distribuée : **pour disposer de la version avec Avast, vous devez construire vous-même l’ISO** avec le script de ce dépôt, et posséder une licence Avast. L’ISO obtenue est réservée à votre usage : ne la redistribuez pas sans l’accord de l’éditeur.
+
+| Commande (depuis la racine) | Image produite | Avast |
+|---|---|---|
+| `make` | `iso/bastion-antiviral-v2.0.iso` | inclus, licence requise |
+| `make no-avast` | `iso/bastion-antiviral-v2.0-sans-avast.iso` | absent, image distribuable |
+| `make all-iso` | les deux | |
+| `make clean` | supprime les dossiers de construction | |
+
 ```bash
 # /dev/sdX : la clé USB (vérifiez avec lsblk, son contenu sera effacé)
-sudo dd if=bastion-antiviral-v2.0.iso of=/dev/sdX bs=4M status=progress conv=fsync
+# pour la version sans Avast : iso/bastion-antiviral-v2.0-sans-avast.iso
+sudo dd if=iso/bastion-antiviral-v2.0.iso of=/dev/sdX bs=4M status=progress conv=fsync
 ```
 
 Les images 64 bits protègent le menu GRUB : le démarrage normal est libre, mais toute modification des options demande un mot de passe aléatoire, généré à la construction et conservé nulle part.
@@ -206,4 +215,10 @@ build-deb.sh   paquet Debian
 
 ## Licence
 
-Ce projet est sous licence [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/). Voir le fichier `LICENSE`.
+Copyright © 2026 Iglesias Guillaume
+
+Ce projet est un logiciel libre distribué sous la [GNU General Public License](https://www.gnu.org/licenses/gpl-3.0.fr.html), version 3 ou toute version ultérieure (`GPL-3.0-or-later`). Vous pouvez l’utiliser, l’étudier, le modifier, le redistribuer et le vendre. Toute version modifiée que vous distribuez doit rester sous la même licence, avec son code source. Ce logiciel est fourni sans aucune garantie. Voir le fichier `LICENSE`.
+
+**Avast est un composant facultatif et propriétaire**, non couvert par cette licence. Il reste soumis au [contrat de licence de son éditeur](https://www.avast.com/eula) et demande une licence valide. Les autres logiciels tiers conservent également leur propre licence.
+
+![GPL v3](https://www.gnu.org/graphics/gplv3-88x31.png)
