@@ -1101,9 +1101,11 @@ class DBManager:
                 if progress_cb:
                     progress_cb("Extraction des règles .yar…")
 
-                if os.path.isdir(out_dir):
-                    shutil.rmtree(out_dir)
-                os.makedirs(out_dir, exist_ok=True)
+                # Dossier caché (ignoré par le moteur) : l'ancien jeu reste
+                # en place tant que le nouveau n'est pas complet.
+                new_dir = os.path.join(YARA_RULES_DIR, ".nouveau_" + YARA_SIGBASE_SUBDIR)
+                shutil.rmtree(new_dir, ignore_errors=True)
+                os.makedirs(new_dir)
 
                 count = 0
                 with zipfile.ZipFile(zip_path) as zf:
@@ -1112,10 +1114,16 @@ class DBManager:
                                 and member.endswith((".yar", ".yara"))
                                 and not member.endswith("/")):
                             fname  = os.path.basename(member)
-                            target = os.path.join(out_dir, fname)
+                            target = os.path.join(new_dir, fname)
                             with zf.open(member) as src, open(target, "wb") as dst:
                                 dst.write(src.read())
                             count += 1
+
+                if not count:
+                    shutil.rmtree(new_dir, ignore_errors=True)
+                    return False, "Archive sans règle : ancien jeu conservé."
+                shutil.rmtree(out_dir, ignore_errors=True)
+                os.rename(new_dir, out_dir)
 
                 log_info(f"YARA signature-base : {count} règles → {out_dir}")
                 return True, f"{count} fichiers de règles installés dans {out_dir}"

@@ -18,6 +18,7 @@ Onglets du panneau :
 """
 
 import os
+import shlex
 import subprocess
 import tkinter as tk
 from tkinter import font as tkfont, ttk, messagebox
@@ -34,12 +35,17 @@ from secure_credentials import SecureCredentialStore
 # ── Commandes planifiées ──────────────────────────────────────────────────────
 FRESHCLAM_CMD    = ("freshclam --datadir=/var/lib/clamav "
                     ">> /var/log/virusscanner_auto.log 2>&1")
-THIRDPARTY_CMD   = ("python3 -c \"from db_manager import DBManager; "
+
+_APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
+THIRDPARTY_CMD   = (f"cd {shlex.quote(_APP_DIR)} && "
+                    "python3 -B -c \"from db_manager import DBManager; "
                     "DBManager(None).download_third_party_sigs()\" "
                     ">> /var/log/virusscanner_auto.log 2>&1")
 AVAST_UPDATE_CMD = ("avast update "
                     ">> /var/log/virusscanner_auto.log 2>&1")
-YARA_UPDATE_CMD  = ("python3 -c \"from db_manager import DBManager; "
+YARA_UPDATE_CMD  = (f"cd {shlex.quote(_APP_DIR)} && "
+                    "python3 -B -c \"from db_manager import DBManager; "
                     "DBManager(None).update_yara_online()\" "
                     ">> /var/log/virusscanner_auto.log 2>&1")
 
@@ -52,6 +58,16 @@ _CRON_TASKS: dict = {
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+def _is_live_system() -> bool:
+    """Vrai si la borne a démarré en mode live (paramètre noyau boot=live).
+    En cas de doute, le système est traité comme installé."""
+    try:
+        with open("/proc/cmdline", encoding="utf-8") as f:
+            return "boot=live" in f.read().split()
+    except OSError:
+        return False
+
+
 class AdminAuthManager:
     _CRON_TAG = "# virusscanner_auto"   # tag legacy (compatibilité)
 
@@ -273,6 +289,22 @@ class AdminPanel:
         self._on_pdf_reload      = on_pdf_reload_viewer
         self._get_scan_stats     = get_scan_stats
 
+    def _force_new_code(self, old: str) -> bool:
+        """Impose un nouveau code avant tout accès avec le code d'usine."""
+        while True:
+            new = ask_admin_code(
+                self._parent,
+                prompt=f"Code d'usine : choisissez un nouveau code\n({MIN_CODE_LENGTH} caractères minimum)")
+            if new is None:
+                return False
+            confirm = ask_admin_code(self._parent, prompt="Confirmez le nouveau code")
+            if confirm is None:
+                return False
+            ok, msg = self._auth.change_code(old, new, confirm)
+            if ok:
+                return True
+            messagebox.showerror("Code refusé", msg, parent=self._parent)
+
     def show(self) -> None:
         code = ask_admin_code(
             self._parent,
@@ -294,12 +326,17 @@ class AdminPanel:
                                  parent=self._parent)
             return
         if self._auth.is_default_code():
-            messagebox.showwarning(
-                "Code par défaut",
-                "⚠  Le code est toujours '0000'.\n"
-                "Changez-le dans l'onglet 'Sécurité'.",
-                parent=self._parent
-            )
+            if not _is_live_system():
+                # Système installé : le code d'usine doit être remplacé
+                if not self._force_new_code(code):
+                    return
+            else:
+                messagebox.showwarning(
+                    "Code par défaut",
+                    "⚠  Le code est toujours '0000'.\n"
+                    "Changez-le dans l'onglet 'Sécurité'.",
+                    parent=self._parent
+                )
         self._open()
 
     def _open(self) -> None:

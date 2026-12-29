@@ -52,7 +52,7 @@ ADMIN_CFG_PATH = "/etc/virusscanner/admin.conf"
 ADMIN_CRED_PATH = "/etc/virusscanner/admin.cred"
 
 DEFAULT_CODE = "0000"
-MIN_CODE_LENGTH = 4
+MIN_CODE_LENGTH = 8
 
 # ── Sandbox d'analyse (voir sandbox.py) ────────────────────────────────────────
 SANDBOX_ENABLED = True          # Lancer chaque moteur dans un sandbox éphémère
@@ -70,6 +70,8 @@ SANDBOX_USE_LANDLOCK = True     # Interdit execve hors /usr, /bin… dans le san
 #                     connaissance de cause)
 AVAST_SANDBOX_MODE = "strict"
 AVAST_DAEMON_SOCKET_DIRS = ["/var/run/avast", "/run/avast"]
+
+SCAN_MAX_SECONDS = 6 * 3600     # Arrêt forcé d'un moteur au-delà (analyse incomplète)
 
 # ── Montage des supports USB (voir usb_manager.py) ─────────────────────────────
 # Seuls ces systèmes de fichiers sont montés : chaque pilote noyau supplémentaire
