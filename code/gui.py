@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+from avast_install import EULA_URL, install_avast
 from tkinter import messagebox, ttk
 from typing import Dict, List, Optional
 
@@ -1348,44 +1349,24 @@ class VirusScannerGUI:
     # ── Actions admin ─────────────────────────────────────────────────────────
 
     def _admin_install_avast(self) -> None:
-        """Installe Avast Business for Linux via apt (mode installer)."""
+        """Installe Avast à la demande, après accord de l'utilisateur."""
+        if self.engine.is_avast_installed():
+            messagebox.showinfo("Avast", "Avast est déjà installé.", parent=self.root)
+            return
+        if not messagebox.askyesno(
+            "Installer Avast Business",
+            "Avast est un logiciel propriétaire : une licence valide est nécessaire.\n\n"
+            f"En continuant, vous acceptez son contrat de licence :\n{EULA_URL}\n\n"
+            "Une connexion Internet est requise. En mode live, l'installation\n"
+            "est perdue au redémarrage.\n\nContinuer ?",
+            parent=self.root,
+        ):
+            return
         self._run_background(
-            task  = self._do_install_avast,
-            label = "Installation Avast",
+            task    = install_avast,
+            label   = "Installation Avast",
             on_done = lambda ok, msg: self._refresh_status()
         )
-
-    def _do_install_avast(self, progress_cb) -> tuple:
-        """Séquence d'installation complète d'Avast (mode installé)."""
-        import shutil, subprocess as sp
-        steps = [
-            ("Ajout de la clé GPG Avast…",
-             "curl -fsSL https://repo.avcdn.net/linux/avast.gpg "
-             "| tee /etc/apt/trusted.gpg.d/avast.gpg"),
-            ("Ajout du dépôt APT Avast…",
-             "echo 'deb https://repo.avcdn.net/linux stable avast' "
-             "| tee /etc/apt/sources.list.d/avast.list"),
-            ("Mise à jour des listes APT…", "apt-get update -q"),
-            ("Installation d'avast…",
-             "DEBIAN_FRONTEND=noninteractive apt-get install -y avast"),
-            ("Activation du service Avast…",
-             "systemctl enable avast && systemctl start avast"),
-        ]
-        for label, cmd in steps:
-            progress_cb(label)
-            try:
-                r = subprocess.run(cmd, shell=True,
-                                   stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT,
-                                   text=True, timeout=300)
-                for line in r.stdout.splitlines():
-                    if line.strip():
-                        progress_cb(f"  {line.strip()}")
-                if r.returncode != 0:
-                    return False, f"Échec à l'étape : {label}\n{r.stdout[-300:]}"
-            except Exception as e:
-                return False, f"Erreur à l'étape '{label}' : {e}"
-        return True, "Avast Business for Linux installé avec succès."
 
     def _admin_clamav_online(self) -> None:
         if not self.engine.is_freshclam_available():
