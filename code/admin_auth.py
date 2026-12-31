@@ -1158,9 +1158,14 @@ class AdminPanel:
         self._avast_status_var = tk.StringVar(value="Vérification…")
         ttk.Label(status_frame, textvariable=self._avast_status_var,
                   foreground="#7ec8e3", font=("Courier", 9)).pack(anchor=tk.W)
-        ttk.Button(status_frame, text="↺  Actualiser",
+        status_buttons = ttk.Frame(status_frame)
+        status_buttons.pack(anchor=tk.W, pady=(4, 0))
+        ttk.Button(status_buttons, text="↺  Actualiser",
                    command=self._refresh_avast_status_display,
-                   width=20).pack(anchor=tk.W, pady=(4, 0))
+                   width=20).pack(side=tk.LEFT)
+        ttk.Button(status_buttons, text="⬇  Installer Avast Business",
+                   command=self._cb["avast_install"],
+                   width=28).pack(side=tk.LEFT, padx=(8, 0))
         self._refresh_avast_status_display()
 
         # ── Licence ───────────────────────────────────────────────────────────
