@@ -110,6 +110,12 @@ Aucune image contenant Avast n’est distribuée : **pour disposer de la version
 sudo dd if=iso/bastion-antiviral-v2.0.iso of=/dev/sdX bs=4M status=progress conv=fsync
 ```
 
+### Télécharger l'ISO
+
+[Archive iso download](https://archive.org/download/Bolo101softwares/bastion-antiviral-v2.0-sans-avast.iso)
+
+Hash : dbef1eb6588e6d56dca4fb1709e7c3f5c5c4ad58251bce3fbb461ab292e1cb8a
+
 Les images 64 bits protègent le menu GRUB : le démarrage normal est libre, mais toute modification des options demande un mot de passe aléatoire, généré à la construction et conservé nulle part.
 
 ### Paquet Debian
