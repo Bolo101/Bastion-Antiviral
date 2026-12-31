@@ -49,7 +49,7 @@ Accessible via le bouton **⚙ Administration** (en haut à droite) après saisi
 | 📡 Supports | Vue exhaustive de tous les supports USB détectés |
 | 📑 Rapports | Rapports des supports compromis — ouverture avec Evince — export vers un support validé |
 | 🛡 ClamAV | Mise à jour en ligne ou depuis USB — signatures tierces |
-| 🔐 Avast | Installation, licence, mise à jour de la base VPS |
+| 🔐 Avast | Bouton « Installer Avast Business », licence, mise à jour de la base VPS |
 | 🔍 YARA | Import de règles depuis GitHub ou depuis une clé USB |
 | ⏰ Planification | Configuration des tâches crontab (freshclam, Avast, YARA…) |
 | 🖥 Système | Mise à jour APT, analyse ClamAV système, chkrootkit |
@@ -60,6 +60,8 @@ Accessible via le bouton **⚙ Administration** (en haut à droite) après saisi
 
 ---
 
+Sur un système installé, le code d’usine `0000` doit être remplacé au premier accès (**8 caractères minimum**). En mode live, l’application affiche un avertissement : changez-le avant usage.
+
 ## Visionneuse PDF
 
 Le dossier `pdf/` contient les documents diffusés en boucle sur la partie droite de l'écran. Ces documents sont destinés à la **sensibilisation** (bonnes pratiques informatiques, risques liés aux supports amovibles…) ou à la **communication** interne (affiches, notes d'information…).
@@ -69,8 +71,6 @@ Le dossier `pdf/` contient les documents diffusés en boucle sur la partie droit
 - Tout fichier `.pdf` déposé dans le dossier est automatiquement pris en compte au prochain cycle.
 - Dépendances requises : `pymupdf` et `pillow`.
 
-Sur un système installé, le code d’usine `0000` doit être remplacé au premier accès (**8 caractères minimum**). En mode live, l’application affiche un avertissement : changez-le avant usage.
-
 ## Moteurs antivirus
 
 ### ClamAV
@@ -79,23 +79,51 @@ Moteur open-source intégré par défaut. La base de signatures est stockée dan
 - **Hors ligne** : depuis un fichier `.cvd` ou `.cld` présent sur une clé USB
 
 ### Avast
-Moteur commercial et propriétaire, facultatif. Nécessite l'installation du paquet Avast pour Linux et une licence valide. La base VPS peut être importée depuis une clé USB en environnement isolé.
+Moteur commercial et propriétaire, facultatif. Il demande une licence valide. La base VPS peut être importée depuis une clé USB en environnement isolé.
+
+**Installer Avast sur une version sans Avast**
+
+1. Connectez la borne à Internet.
+2. Ouvrez **⚙ Administration**, onglet **Avast**.
+3. Cliquez sur **Installer Avast Business** et acceptez le [contrat de licence](https://www.avast.com/eula).
+4. Une fois l’installation terminée, activez votre licence dans le même onglet.
+5. Lancez une analyse pour vérifier qu’Avast fonctionne dans le bac à sable.
+
+Les paquets sont téléchargés depuis le dépôt officiel d’Avast : ils ne sont pas fournis avec ce projet. En mode live, l’installation est perdue au redémarrage. Le détail de l’installation est écrit dans `/var/log/avast-install.log`.
 
 ### YARA
 Moteur de détection par règles personnalisées. Les règles (`.yar` / `.yara`) peuvent être téléchargées depuis le dépôt [signature-base](https://github.com/Neo23x0/signature-base) sur GitHub ou importées manuellement depuis une clé USB.
 
 ## Installation
 
+### Télécharger l’ISO
+
+[**Télécharger bastion-antiviral-v2.0-sans-avast.iso**](https://archive.org/download/Bolo101softwares/bastion-antiviral-v2.0-sans-avast.iso) (archive.org)
+
+Empreinte SHA-256 :
+
+```text
+dbef1eb6588e6d56dca4fb1709e7c3f5c5c4ad58251bce3fbb461ab292e1cb8a
+```
+
+Vérifiez le fichier téléchargé avant de le copier sur une clé. La commande doit répondre `OK` :
+
+```bash
+echo "dbef1eb6588e6d56dca4fb1709e7c3f5c5c4ad58251bce3fbb461ab292e1cb8a  bastion-antiviral-v2.0-sans-avast.iso" | sha256sum -c
+```
+
+Cette image ne contient pas Avast. Vous pouvez l’ajouter ensuite depuis le panneau d’administration (voir [Avast](#avast)).
+
 ### Construire l’ISO
 
 ```bash
-git clone -b package https://github.com/Bolo101/Bastion-Antiviral.git
+git clone https://github.com/Bolo101/Bastion-Antiviral.git
 cd Bastion-Antiviral
 ```
 
 ### Avec ou sans Avast
 
-Aucune image contenant Avast n’est distribuée : **pour disposer de la version avec Avast, vous devez construire vous-même l’ISO** avec le script de ce dépôt, et posséder une licence Avast. L’ISO obtenue est réservée à votre usage : ne la redistribuez pas sans l’accord de l’éditeur.
+Aucune image contenant Avast n’est distribuée. Avec une licence Avast, deux possibilités : **construire vous-même l’ISO avec Avast** grâce au script de ce dépôt, ou **installer Avast après coup** sur la version sans Avast, depuis le panneau d’administration. Une ISO contenant Avast est réservée à votre usage : ne la redistribuez pas sans l’accord de l’éditeur.
 
 | Commande (depuis la racine) | Image produite | Avast |
 |---|---|---|
@@ -106,15 +134,9 @@ Aucune image contenant Avast n’est distribuée : **pour disposer de la version
 
 ```bash
 # /dev/sdX : la clé USB (vérifiez avec lsblk, son contenu sera effacé)
-# pour la version sans Avast : iso/bastion-antiviral-v2.0-sans-avast.iso
-sudo dd if=iso/bastion-antiviral-v2.0.iso of=/dev/sdX bs=4M status=progress conv=fsync
+# ISO téléchargée ; pour une ISO construite, indiquez son chemin dans iso/
+sudo dd if=bastion-antiviral-v2.0-sans-avast.iso of=/dev/sdX bs=4M status=progress conv=fsync
 ```
-
-### Télécharger l'ISO
-
-[Archive iso download](https://archive.org/download/Bolo101softwares/bastion-antiviral-v2.0-sans-avast.iso)
-
-Hash : dbef1eb6588e6d56dca4fb1709e7c3f5c5c4ad58251bce3fbb461ab292e1cb8a
 
 Les images 64 bits protègent le menu GRUB : le démarrage normal est libre, mais toute modification des options demande un mot de passe aléatoire, généré à la construction et conservé nulle part.
 
@@ -217,6 +239,7 @@ code/          application (interface, analyse, bac à sable, rapports)
 iso/           construction de l’ISO
 pdf/           documents de sensibilisation
 build-deb.sh   paquet Debian
+makefile       ISO avec ou sans Avast
 ```
 
 ## Licence
